@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Müzik Akademisi v2.34</title>
+<title>Müzik Akademisi v2.35</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.11.0/dist/tabler-icons.min.css">
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
@@ -627,6 +627,22 @@ textarea{background:var(--sf2);color:var(--tx)}
 </div>
 
 
+<!-- Arşiv sheet -->
+<div class="ov" id="archive-ov" onclick="closeOv('archive-ov')">
+  <div class="mgr-sheet" onclick="event.stopPropagation()" style="max-height:88dvh;display:flex;flex-direction:column">
+    <div class="handle"></div>
+    <div style="padding:0 18px 10px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
+      <div style="font-size:16px;font-weight:700;color:var(--tx)">🗂 Silinmiş Öğrenciler</div>
+      <button onclick="closeOv('archive-ov')" style="width:32px;height:32px;border-radius:50%;border:1.5px solid var(--bd);background:var(--sf2);color:var(--tx2);font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center">×</button>
+    </div>
+    <div class="att-sep"></div>
+    <div class="mgr-scroll" style="padding:16px 18px;flex:1;overflow-y:auto">
+      <div id="archive-list"></div>
+    </div>
+    <div style="height:env(safe-area-inset-bottom,12px)"></div>
+  </div>
+</div>
+
 <!-- Settings / Admin sheet -->
 <div class="ov" id="settings-ov" onclick="closeSettings()">
   <div class="mgr-sheet" onclick="event.stopPropagation()" style="max-height:88dvh">
@@ -655,6 +671,9 @@ textarea{background:var(--sf2);color:var(--tx)}
           <button class="bkp-btn" onclick="closeSettings();document.getElementById('excel-in').click()" style="color:var(--g-tx);border-color:var(--g-bd)"><i class="ti ti-table-import"></i>Excel'den İçe Aktar</button>
           <button class="bkp-btn" onclick="downloadExcelTemplate()" style="color:var(--b-tx);border-color:var(--b-bd)"><i class="ti ti-file-spreadsheet"></i>Şablon İndir</button>
         </div>
+        <div style="height:1.5px;background:var(--bd);margin:14px 0 10px"></div>
+        <div style="font-size:11px;font-weight:600;color:var(--tx3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Silinmiş Öğrenciler</div>
+        <button class="bkp-btn" onclick="closeSettings();setTimeout(openArchive,300)" style="width:100%;color:var(--a-tx);border-color:var(--a-bd);background:var(--a-bg)"><i class="ti ti-archive"></i>Arşivi Görüntüle</button>
         <div style="height:1.5px;background:var(--bd);margin:14px 0 10px"></div>
         <div style="font-size:11px;font-weight:600;color:var(--tx3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Tehlikeli Bölge</div>
         <button class="bkp-btn" onclick="clearLocalCache()" style="color:var(--r-tx);border-color:var(--r-bd);background:var(--r-bg);width:100%"><i class="ti ti-trash"></i>Yerel Cache'i Temizle</button>
@@ -856,7 +875,7 @@ function useLocalMode(){
 function fbRef(){ return db.collection('muzik_akademisi').doc(AKADEMI_ID); }
 
 function save(){
-  const d={students:S.students,lessons:S.lessons,notes:S.notes,paid:S.paid,credits:S.credits,creditDates:S.creditDates,creditFees:S.creditFees,paidNotes:S.paidNotes,paidAmounts:S.paidAmounts,settings:S.settings,noteSent:S.noteSent,auditLog:S.auditLog,nid:S.nid,savedAt:new Date().toISOString(),theme:S.theme,sortBy:S.sortBy,krediBittiUyarilari:S.krediBittiUyarilari||[]};
+  const d={students:S.students,lessons:S.lessons,notes:S.notes,paid:S.paid,credits:S.credits,creditDates:S.creditDates,creditFees:S.creditFees,paidNotes:S.paidNotes,paidAmounts:S.paidAmounts,settings:S.settings,noteSent:S.noteSent,auditLog:S.auditLog,nid:S.nid,savedAt:new Date().toISOString(),theme:S.theme,sortBy:S.sortBy,krediBittiUyarilari:S.krediBittiUyarilari||[],deletedStudents:S.deletedStudents||[]};
   try{ localStorage.setItem('mak_v7',JSON.stringify(d)); }catch(e){}
   if(_localMode||!db) return;
   _isSaving=true; // Listener'ın araya girmesini hemen önle
@@ -898,6 +917,7 @@ function startListener(){
     S.settings=Object.assign({senderName:'',userName:'',msgTemplates:[]},d.settings||{});
     S.noteSent=d.noteSent||{}; S.auditLog=d.auditLog||[];
     S.nid=d.nid||1; S.krediBittiUyarilari=d.krediBittiUyarilari||[];
+    S.deletedStudents=d.deletedStudents||[];
     try{ localStorage.setItem('mak_v7',JSON.stringify(d)); }catch(e){}
     syncSet('ok'); render(); toast('Güncellendi');
   }, ()=>syncSet('err'));
@@ -2269,11 +2289,80 @@ function renderMgrList(){
 }
 function closeMgr(){ closeOv('mgr-ov'); }
 function delStu(id){
-  if(!confirm('Bu öğrenciyi ve tüm kayıtlarını silmek istiyor musunuz?')) return;
+  const stu=S.students.find(s=>s.id===id);
+  if(!stu) return;
+  if(!confirm('"'+stu.name+'" adlı öğrenciyi silmek istiyor musunuz?\n\nÖğrenci ve tüm kayıtları arşive taşınır, istediğinizde geri alabilirsiniz.')) return;
+  // Tüm verileriyle birlikte arşive taşı
+  if(!S.deletedStudents) S.deletedStudents=[];
+  S.deletedStudents.push({
+    student: stu,
+    deletedAt: todayStr(),
+    lessons: S.lessons[id]||{},
+    notes: S.notes[id]||{},
+    paid: S.paid[id]||[],
+    credits: S.credits[id]||0,
+    creditDates: (S.creditDates&&S.creditDates[id])||[],
+    creditFees: (S.creditFees&&S.creditFees[id])||[],
+    paidNotes: Object.fromEntries(Object.entries(S.paidNotes||{}).filter(([k])=>k.startsWith(id+'_'))),
+    paidAmounts: Object.fromEntries(Object.entries(S.paidAmounts||{}).filter(([k])=>k.startsWith(id+'_')))
+  });
   S.students=S.students.filter(s=>s.id!==id);
   delete S.lessons[id]; delete S.notes[id];
+  delete S.credits[id]; delete S.creditDates[id]; delete S.creditFees[id];
+  delete S.paid[id];
   if(S.selId===id) S.selId=S.students[0]?.id||null;
+  logAudit('student_delete',{id,name:stu.name});
   save(); updateInsts(); closeMgr(); render();
+  toast('"'+stu.name+'" arşive taşındı');
+}
+
+function restoreStu(idx){
+  if(!S.deletedStudents||!S.deletedStudents[idx]) return;
+  const arc=S.deletedStudents[idx];
+  const stu=arc.student;
+  // Geri yükle
+  S.students.push(stu);
+  S.lessons[stu.id]=arc.lessons||{};
+  S.notes[stu.id]=arc.notes||{};
+  S.paid[stu.id]=arc.paid||[];
+  if(arc.credits>0) S.credits[stu.id]=arc.credits;
+  if(arc.creditDates&&arc.creditDates.length){ if(!S.creditDates) S.creditDates={}; S.creditDates[stu.id]=arc.creditDates; }
+  if(arc.creditFees&&arc.creditFees.length){ if(!S.creditFees) S.creditFees={}; S.creditFees[stu.id]=arc.creditFees; }
+  Object.assign(S.paidNotes, arc.paidNotes||{});
+  Object.assign(S.paidAmounts, arc.paidAmounts||{});
+  S.deletedStudents.splice(idx,1);
+  logAudit('student_restore',{id:stu.id,name:stu.name});
+  save(); updateInsts(); render();
+  toast('"'+stu.name+'" geri yüklendi');
+  renderArchiveList();
+}
+
+function openArchive(){
+  if(!S.deletedStudents||!S.deletedStudents.length){ toast('Arşivde silinmiş öğrenci yok'); return; }
+  renderArchiveList();
+  openOv('archive-ov');
+}
+
+function renderArchiveList(){
+  const list=document.getElementById('archive-list');
+  if(!list) return;
+  const deleted=S.deletedStudents||[];
+  if(!deleted.length){
+    list.innerHTML='<div style="text-align:center;padding:32px 0;color:var(--tx3);font-size:13px">Arşivde silinmiş öğrenci yok</div>';
+    return;
+  }
+  list.innerHTML=deleted.map(function(arc,idx){
+    const a=avc(arc.student.id);
+    return '<div style="background:var(--sf);border:1.5px solid var(--bd);border-radius:var(--rr);padding:12px 14px;margin-bottom:10px;display:flex;align-items:center;gap:12px">'
+      +'<div class="stu-av" style="background:'+a.bg+';color:'+a.tx+';width:38px;height:38px;font-size:13px;flex-shrink:0">'+ini(arc.student.name)+'</div>'
+      +'<div style="flex:1;min-width:0">'
+        +'<div style="font-size:14px;font-weight:600;color:var(--tx)">'+esc(arc.student.name)+'</div>'
+        +'<div style="font-size:12px;color:var(--tx2);margin-top:2px">'+esc(arc.student.branch||arc.student.instrument||'')+'</div>'
+        +'<div style="font-size:11px;color:var(--tx3);margin-top:2px">Silinme: '+fmtDate(arc.deletedAt)+'</div>'
+      +'</div>'
+      +'<button onclick="restoreStu('+idx+')" style="padding:9px 14px;border-radius:var(--rs);border:1.5px solid var(--g-bd);background:var(--g-bg);color:var(--g-tx);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap">Geri Al</button>'
+    +'</div>';
+  }).join('');
 }
 
 // ── Modal (add/edit student) ──────────────────────────────────
@@ -3476,6 +3565,7 @@ function finishLoad(){
   if(!S.auditLog) S.auditLog=[];
   if(!S.noteSent) S.noteSent={};
   if(!S.krediBittiUyarilari) S.krediBittiUyarilari=[];
+  if(!S.deletedStudents) S.deletedStudents=[];
   if(!S.settings) S.settings={senderName:'',userName:'',msgTemplates:[]};
   if(!S.settings.msgTemplates) S.settings.msgTemplates=[];
 }
